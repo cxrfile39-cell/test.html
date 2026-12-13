@@ -165,6 +165,9 @@ textarea{width:100%;min-height:120px;font:12px/1.4 ui-monospace,Menlo,monospace;
 .hidden{display:none}
 .msg{font-size:13px;color:var(--acc);margin-top:8px;min-height:18px}
 del{color:var(--mute)}
+table.bulk td{padding:4px 5px}
+table.bulk input,table.bulk select{padding:4px 6px;font-size:13px;min-width:0}
+input.bad{border-color:var(--g1)!important;background:rgba(200,60,60,.08)}
 </style>
 </head>
 <body>
@@ -249,6 +252,13 @@ del{color:var(--mute)}
           <label>實際品質評分 (1–4)<select name="actual"><option value="">選填</option><option>4</option><option>3</option><option>2</option><option>1</option></select></label>
         </div>
         <div class="row" style="margin-top:10px">
+          <label>判讀者<input name="reader" list="readerlist" placeholder="選填，如姓名縮寫"></label>
+          <label>第二判讀者評分 (1–4)<select name="actual2"><option value="">選填（一致性檢查用）</option><option>4</option><option>3</option><option>2</option><option>1</option></select></label>
+          <label>第二判讀者<input name="reader2" list="readerlist" placeholder="選填"></label>
+        </div>
+        <datalist id="readerlist"></datalist>
+        <div class="hint">建模一律使用「實際品質評分」。第二判讀者評分只用來計算判讀者之間的一致性，建議抽一部分案例由另一人獨立判讀（不看第一人的評分）。</div>
+        <div class="row" style="margin-top:10px">
           <label>Best phase（% RR interval）<input name="phasePct" type="number" step="0.1" inputmode="decimal" placeholder="選填，如 75"></label>
           <label>Best phase（ms）<input name="phaseMs" type="number" step="1" inputmode="numeric" placeholder="選填，如 350"></label>
         </div>
@@ -310,13 +320,27 @@ del{color:var(--mute)}
   <div id="bkwarn"></div>
   <div class="card">
     <h2>待補登 <span class="hint" style="font-weight:400" id="pendcnt"></span></h2>
-    <p class="hint">掃描前存的受檢者，掃描後按「補登」填入實測 HU、SD 與實際評分；有實際評分的資料才會用來調整公式。</p>
-    <input id="pendq" type="search" placeholder="搜尋 ID、Req 或日期" style="max-width:320px;margin-bottom:8px">
+    <p class="hint">直接在表格裡填 HU、SD、評分與判讀者，離開格子就自動存檔。按 <b>Tab</b> 往右移到下一格，按 <b>Enter</b> 往下移到下一位受檢者的同一欄（適合一次填完一整欄）。要填相位、DLP、鈣化分數等其他欄位，按該列的「表單」開啟完整表單。有實際評分的資料才會用來調整公式。</p>
+    <div class="row" style="margin-bottom:8px;align-items:end">
+      <label>搜尋<input id="pendq" type="search" placeholder="ID、Req 或日期"></label>
+      <label>預設判讀者<input id="pendreader" list="readerlist" placeholder="填了評分時自動帶入"></label>
+      <label class="chk" style="align-self:end"><input type="checkbox" id="pend2"> 顯示第二判讀欄</label>
+    </div>
     <div id="pending"></div>
   </div>
   <div class="card" style="margin-top:14px">
     <h2>累積進度</h2>
     <div id="progress"></div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>判讀一致性</h2>
+    <p class="hint">同一位受檢者有「實際評分」和「第二判讀者評分」時，計算兩位判讀者之間的一致性。四分制是主觀判讀：判讀者之間對不準，模型的準確度也不可能超過這個上限。</p>
+    <div id="irr"></div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>院內統計</h2>
+    <p class="hint">整理已記錄的相位、DLP 與鈣化分數，作為院內流程與劑量參考。只做描述統計，不影響評分。</p>
+    <div id="stats"></div>
   </div>
   <div class="card" style="margin-top:14px">
     <h2>資料庫</h2>
@@ -327,7 +351,7 @@ del{color:var(--mute)}
   </div>
   <div class="card" style="margin-top:14px">
     <h2>院內校正模型</h2>
-    <p class="hint">用貴院有實際評分的資料，以比例勝算（順序）邏輯迴歸重新估計三個面向的權重與評分切點，並用 5 折交叉驗證和規則比較。門檻：有評分 ≥100 筆，且評分 ≤2：<b>20–49 筆為初步</b>（顯示模型與示警，但自動模式仍採用規則）、<b>≥50 筆較可靠</b>（自動模式才可能改用校正模型）。50 筆依「每個自變項約 10 個事件」的經驗法則（模型有 5 個自變項）。</p>
+    <p class="hint">用貴院有實際評分的資料，以比例勝算（順序）邏輯迴歸重新估計三個面向的權重與評分切點，並用 5 折交叉驗證和規則比較。門檻：有評分 ≥100 筆，且評分 ≤2：<b>20–49 筆為初步</b>（顯示模型與示警，但自動模式仍採用規則）、<b>≥50 筆較可靠</b>（自動模式才可能改用校正模型）。50 筆依「每個自變項約 10 個事件」的經驗法則（模型有 5 個自變項）。評分 ≤2 達 110 筆後，會另外試一個<b>擴充模型</b>，直接加入 kVp、掃描模式、心率變異與 BMI（共 11 個自變項）；只有在交叉驗證加權 Kappa 比基本模型高 0.01 以上時才採用。</p>
     <div id="calres"></div>
     <div class="sec">模型調整紀錄（每增加 10 筆有評分資料記錄一次）</div>
     <div id="calhist"></div>
@@ -340,6 +364,7 @@ del{color:var(--mute)}
         </select>
       </label>
       <label class="chk" style="align-self:end"><input type="checkbox" id="calforce"> 未達初步門檻也試算（僅供參考）</label>
+      <label class="chk" style="align-self:end"><input type="checkbox" id="calext"> 資料足夠時試用擴充模型</label>
     </div>
     <div class="row" style="margin-top:10px">
       <label>品質不佳風險門檻
@@ -362,6 +387,8 @@ del{color:var(--mute)}
       <button class="btn ghost" id="demodb">載入示範資料（60 筆模擬）</button>
       <button class="btn ghost" id="rmdemo">移除示範資料</button>
     </div>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="deid"> 下載／複製時去識別化（病歷號換成代碼、移除 Req 與檢查日，供院外分享用）</label>
+    <div id="fsstat"></div>
     <div class="msg" id="msg2"></div>
     <textarea id="csvout" class="hidden" readonly></textarea>
   </div>
@@ -818,7 +845,7 @@ function readForm(){
   return {id:g('id').trim(),req:g('req').trim(),height:num(g('height')),weight:num(g('weight')),age:num(g('age')),sex:g('sex')||null,
     hr:num(g('hr')),hrv:num(g('hrv')),arr:F.elements.arr.checked,calc:F.elements.calc.checked,stent:F.elements.stent.checked,protocol:g('protocol'),
     kvp:g('kvp')==='auto'?'auto':+g('kvp'),conc:num(g('conc')),vol:num(g('vol')),rate:num(g('rate')),
-    ao:post?num(g('ao')):null,lm:post?num(g('lm')):null,noise:post?num(g('noise')):null,actual:num(g('actual')),
+    ao:post?num(g('ao')):null,lm:post?num(g('lm')):null,noise:post?num(g('noise')):null,actual:num(g('actual')),reader:post?g('reader').trim()||null:null,actual2:post?num(g('actual2')):null,reader2:post?g('reader2').trim()||null:null,
     phasePct:post?num(g('phasePct')):null,phaseMs:post?num(g('phaseMs')):null,
     phase2Pct:post?num(g('phase2Pct')):null,phase2Ms:post?num(g('phase2Ms')):null,phase2Vessel:post?[...F.querySelectorAll('input[name="p2v"]:checked')].map(x=>x.value):[],dlp:post?num(g('dlp')):null,cac:post?num(g('cac')):null,
     hrType:post?'scan':'rest'};
@@ -961,10 +988,16 @@ $('#demo').onclick=()=>{
 };
 
 // ------------- storage
-const KEY='ccta_iq_records_v1';let mem=[];
+const KEY='ccta_iq_records_v1',CHG_KEY='ccta_iq_chg';let mem=[],lastLen=null,chg=0;try{chg=+localStorage.getItem(CHG_KEY)||0;}catch(e){}
 function load(){try{const s=localStorage.getItem(KEY);if(s)mem=JSON.parse(s)||[];}catch(e){}return mem;}
-function store(){try{localStorage.setItem(KEY,JSON.stringify(mem));}catch(e){}IDX=null;if(window.__schedulePerf)window.__schedulePerf();}
-load();
+// 每次存檔累計「變動筆數」（新增、刪除或修改），用來提醒備份；n 未指定時以筆數差計（至少 1）
+function store(n){
+  if(lastLen==null)lastLen=mem.length;
+  chg+=n!=null?n:Math.max(1,Math.abs(mem.length-lastLen));lastLen=mem.length;
+  let full=false;try{localStorage.setItem(KEY,JSON.stringify(mem));localStorage.setItem(CHG_KEY,String(chg));}catch(e){full=true;}
+  if(window.__quota)window.__quota(full);
+  IDX=null;if(window.__schedulePerf)window.__schedulePerf();if(window.__autoSave)window.__autoSave();}
+load();lastLen=mem.length;
 $('#save').onclick=()=>{
   const d=readForm();
   if(!ready(d)){$('#msg1').textContent='請先填齊必填欄位。';return;}
@@ -981,7 +1014,7 @@ function setEdit(ts){editTs=ts;$('#save').textContent=ts?'更新此筆紀錄':'�
 function loadRecord(ts){
   const d=mem.find(x=>x.ts===ts);if(!d)return;
   const set=(k,v)=>{F.elements[k].value=v==null?'':v;};
-  ['id','req','height','weight','age','sex','hr','hrv','conc','vol','rate','ao','lm','noise','actual','phasePct','phaseMs','phase2Pct','phase2Ms','dlp','cac'].forEach(k=>set(k,d[k]));
+  ['id','req','height','weight','age','sex','hr','hrv','conc','vol','rate','ao','lm','noise','actual','reader','actual2','reader2','phasePct','phaseMs','phase2Pct','phase2Ms','dlp','cac'].forEach(k=>set(k,d[k]));
   F.querySelectorAll('input[name="p2v"]').forEach(x=>{x.checked=(d.phase2Vessel||[]).includes(x.value);});
   set('protocol',d.protocol&&PROTO[d.protocol]?d.protocol:'auto');set('kvp',+d.kvp>0?String(d.kvp):'auto');
   setMode((d.ao>0&&d.lm>0)||d.hrType==='scan'||d.phasePct!=null||d.phaseMs!=null||isMulti(d)||d.dlp!=null||d.cac!=null?'post':'pre');
@@ -995,17 +1028,18 @@ function feat(d,r){
     lm:r.lm,ao:r.ao,noise:r.noise,idr:r.inj?r.inj.idr:null,vol:d.vol||null,pre:r.huEst,noiseEst:r.est};
 }
 function dist(a,b){
-  // a = 查詢者；掃描前只比對掃描前就有的資料
-  const t=[[a.bmi-b.bmi,3],[a.hr-b.hr,5],[a.hrv-b.hrv,5],[(a.arr-b.arr)*2,1],[a.protocol===b.protocol?0:1.5,1],[a.kvp-b.kvp,20]];
-  if(!a.pre)t.push([a.lm-b.lm,50],[a.ao-b.ao,60]);
-  if(!a.noiseEst)t.push([a.noise-b.noise,5]);
-  if(a.idr!=null&&b.idr!=null)t.push([a.idr-b.idr,.3]);
-  if(a.age!=null&&b.age!=null)t.push([a.age-b.age,8]);
-  if(a.sex&&b.sex)t.push([a.sex===b.sex?0:1,1]);
-  t.push([(a.calc-b.calc)*2,1],[(a.stent-b.stent)*2,1]);
-  if(a.vol!=null&&b.vol!=null)t.push([a.vol-b.vol,10]);
-  let s=0;t.forEach(([v,sc])=>{s+=Math.pow(v/sc,2)});
-  return Math.sqrt(s/t.length);
+  // a = 查詢者；掃描前只比對掃描前就有的資料（不配置暫存陣列，資料量大時較快）
+  let s=0,n=0,v;
+  v=(a.bmi-b.bmi)/3;s+=v*v;v=(a.hr-b.hr)/5;s+=v*v;v=(a.hrv-b.hrv)/5;s+=v*v;v=(a.arr-b.arr)*2;s+=v*v;
+  if(a.protocol!==b.protocol)s+=2.25;v=(a.kvp-b.kvp)/20;s+=v*v;n=6;
+  if(!a.pre){v=(a.lm-b.lm)/50;s+=v*v;v=(a.ao-b.ao)/60;s+=v*v;n+=2;}
+  if(!a.noiseEst){v=(a.noise-b.noise)/5;s+=v*v;n++;}
+  if(a.idr!=null&&b.idr!=null){v=(a.idr-b.idr)/.3;s+=v*v;n++;}
+  if(a.age!=null&&b.age!=null){v=(a.age-b.age)/8;s+=v*v;n++;}
+  if(a.sex&&b.sex){if(a.sex!==b.sex)s+=1;n++;}
+  v=(a.calc-b.calc)*2;s+=v*v;v=(a.stent-b.stent)*2;s+=v*v;n+=2;
+  if(a.vol!=null&&b.vol!=null){v=(a.vol-b.vol)/10;s+=v*v;n++;}
+  return Math.sqrt(s/n);
 }
 // 有實際評分的資料索引（快取，資料變動時清除）
 let IDX=null;
@@ -1061,6 +1095,8 @@ function metrics(pairs){
 // P(評分 ≤ k) = σ(θk − η)，η = β·x，k = 1,2,3。x 用規則的三個子分數加上年齡、性別。
 // 門檻：每個自變項約 10 個「事件」（評分 ≤2）的經驗法則（Peduzzi 1996）；模型有 5 個自變項 → ≥50
 const CAL_MIN_N=100,CAL_MIN_POOR=50,CAL_PRELIM_POOR=20,CAL_KEY='ccta_iq_cal';
+// 擴充模型：再加入 kVp、掃描模式（3 個虛擬變項）、心率變異、BMI，共 11 個自變項 → 評分 ≤2 需 ≥110 筆（每個自變項 10 個事件）
+const CAL_EXT_POOR=110;
 function calTier(c){
   if(!c)return {k:'none',t:'資料不足'};
   if(c.ok)return {k:'ok',t:'可靠（評分 ≤2 ≥50 筆）'};
@@ -1069,10 +1105,13 @@ function calTier(c){
 }
 const tierTag=c=>{const t=calTier(c);return `<span class="tier ${t.k}">${t.t}</span>`;};
 const CAL_FEAT=['C 對比 (÷100)','M 運動 (÷100)','N 雜訊 (÷100)','年齡（每 10 歲，以 60 歲為 0）','女性（男 0、女 1、未填 0.5）'];
+const CAL_FEAT_EXT=CAL_FEAT.concat(['kVp（每 20 kV，以 100 為 0）','Retrospective（相對於 Prospective）','High-pitch（相對於 Prospective）','Wide-detector（相對於 Prospective）','心率變異（每 5 bpm，以 3 為 0）','BMI（每 5，以 25 為 0）']);
 let calPref={base:'auto',force:false,riskMode:'target',riskTarget:.8,riskThr:.2};
 try{calPref=Object.assign(calPref,JSON.parse(localStorage.getItem(CAL_KEY)||'{}'));}catch(e){}
 const calSave=()=>{try{localStorage.setItem(CAL_KEY,JSON.stringify(calPref));}catch(e){}};
 function calX(r,d){const b=r.bk;return [b.c/100,b.m/100,b.n/100,d.age>0?(d.age-60)/10:0,d.sex==='F'?1:d.sex==='M'?0:.5];}
+function calXe(r,d){return calX(r,d).concat([(r.kvp-100)/20,r.protocol==='retrospective'?1:0,r.protocol==='highpitch'?1:0,r.protocol==='wide'?1:0,((d.hrv==null?3:d.hrv)-3)/5,(r.bmi-25)/5]);}
+const calXv=(v,r,d)=>v==='ext'?calXe(r,d):calX(r,d);
 const sig=z=>1/(1+Math.exp(-z));
 function thetas(t){return [t[0],t[0]+Math.exp(t[1]),t[0]+Math.exp(t[1])+Math.exp(t[2])];}
 function ordFit(X,Y,lam=0.5,iters){
@@ -1101,6 +1140,8 @@ function ordFit(X,Y,lam=0.5,iters){
     const e1=Math.exp(t[1]),e2=Math.exp(t[2]);
     const gt=[gT[0]+gT[1]+gT[2],(gT[1]+gT[2])*e1,gT[2]*e2];
     const g=gB.concat(gt).map(x=>x/n);
+    // 提前停止：梯度已接近 0（已收斂）就不必跑滿迭代次數
+    if(it>150&&it%10===0&&Math.max(...g.map(Math.abs))<2e-5)break;
     const par=beta.concat(t);
     for(let q=0;q<P;q++){m[q]=b1*m[q]+(1-b1)*g[q];v[q]=b2*v[q]+(1-b2)*g[q]*g[q];
       par[q]+=lr*(m[q]/(1-Math.pow(b1,it)))/(Math.sqrt(v[q]/(1-Math.pow(b2,it)))+1e-8);}
@@ -1121,12 +1162,12 @@ function calData(which){
   for(const o of getIdx()){
     const ok=which==='pre'?(o.x.rate>0&&o.x.conc>0):(o.x.ao>0&&o.x.lm>0);if(!ok)continue;
     const v=which==='pre'?preView(o.x):o.x,r=which==='pre'?predict(v):o.r;
-    rows.push({o,r,x:calX(r,o.x),y:o.x.actual});
+    rows.push({o,r,x:calX(r,v),xe:calXe(r,v),y:o.x.actual});
   }
   return rows;
 }
-function calEligible(rows){const poor=rows.filter(q=>q.y<=2).length,big=rows.length>=CAL_MIN_N;return {n:rows.length,poor,ok:big&&poor>=CAL_MIN_POOR,prelim:big&&poor>=CAL_PRELIM_POOR};}
-let CAL={};   // {pre:{model,n,poor,ok}, post:{…}}
+function calEligible(rows){const poor=rows.filter(q=>q.y<=2).length,big=rows.length>=CAL_MIN_N;return {n:rows.length,poor,ok:big&&poor>=CAL_MIN_POOR,prelim:big&&poor>=CAL_PRELIM_POOR,extOk:big&&poor>=CAL_EXT_POOR};}
+let CAL={},CAL_ROWS={};   // {pre:{model,models,variant,n,poor,ok,extOk}, post:{…}}
 function calActive(which){const c=CAL[which];return !!(c&&c.model);}
 // 目前採用的基準模型：'rule' 或 'calib'
 function baseOf(which){
@@ -1138,7 +1179,7 @@ function baseOf(which){
   if(a.kappa!=null&&b.kappa!=null&&Math.abs(a.kappa-b.kappa)>1e-9)return b.kappa>a.kappa?'calib':'rule';
   return b.mae<a.mae?'calib':'rule';
 }
-function calPredict(which,r,d){const c=CAL[which];if(!c||!c.model)return null;return ordGrade(c.model,calX(r,d));}
+function calPredict(which,r,d){const c=CAL[which];if(!c||!c.model)return null;return ordGrade(c.model,calXv(c.variant,r,d));}
 
 // ===================== 品質不佳風險（P(評分 ≤2)）=====================
 function riskAt(pairs,t){
@@ -1191,9 +1232,10 @@ function renderCal(){
     let h=`<div class="sec">${name}　${tierTag(c)}</div><p class="sub">${prog}</p>`;
     if(!c.model)return h+(c.n<20?'<p class="hint">少於 20 筆，無法試算。</p>':'<p class="hint">未達初步門檻；勾選「提前試算」可先看模型結果。</p>');
     const b=c.model.beta,sum=Math.abs(b[0])+Math.abs(b[1])+Math.abs(b[2])||1;
-    const rel=[0,1,2].map(i=>b[i]/sum);
+    const rel=[0,1,2].map(i=>b[i]/sum),ext=c.variant==='ext',K=E&&E.cvK||{};
+    h+=`<p class="sub">模型：<b>${ext?'擴充模型（11 個自變項）':'基本模型（5 個自變項）'}</b>${c.extOk?`　交叉驗證加權 Kappa：基本 ${K.basic==null?'–':K.basic.toFixed(2)}／擴充 ${K.ext==null?'–':K.ext.toFixed(2)}${ext?'':'（擴充模型未高出 0.01 以上，維持基本模型）'}`:`　擴充模型需評分 ≤2 ≥${CAL_EXT_POOR} 筆（目前 ${c.poor}）`}</p>`;
     h+=`<div class="tw"><table><tr><th>項目</th><th>係數 β</th><th>相對權重</th><th>規則權重</th></tr>
-      ${CAL_FEAT.map((f,i)=>`<tr><td>${f}</td><td>${b[i].toFixed(2)}</td><td>${i<3?Math.round(rel[i]*100)+'%':'–'}</td><td>${i<3?['35%','40%','25%'][i]:'–'}</td></tr>`).join('')}
+      ${(ext?CAL_FEAT_EXT:CAL_FEAT).map((f,i)=>`<tr><td>${f}</td><td>${b[i].toFixed(2)}</td><td>${i<3?Math.round(rel[i]*100)+'%':'–'}</td><td>${i<3?['35%','40%','25%'][i]:'–'}</td></tr>`).join('')}
       <tr><td>切點 θ1 / θ2 / θ3</td><td colspan="3">${c.model.theta.map(t=>t.toFixed(2)).join(' / ')}</td></tr></table></div>`;
     if(E&&E.cal){const u=baseOf(w);
       h+=`<p class="sub">交叉驗證加權 Kappa：規則＋相似案例 <b>${E.comb.kappa==null?'–':E.comb.kappa.toFixed(2)}</b>　vs　校正模型＋相似案例 <b>${E.combCal.kappa==null?'–':E.combCal.kappa.toFixed(2)}</b> → 目前採用：<b>${u==='calib'?'院內校正模型':'規則'}</b>${calPref.base!=='auto'?'（手動指定）':!c.ok?'（尚未達「可靠」，自動模式維持規則）':''}</p>`;}
@@ -1206,7 +1248,7 @@ function renderCal(){
     <div class="tw"><table><tr><th>門檻</th><th>敏感度</th><th>特異度</th><th>陽性預測值</th><th>示警比例</th></tr>
       ${R.curve.map(x=>`<tr><td>${Math.round(x.t*100)}%</td><td>${pct(x.sens)}</td><td>${pct(x.spec)}</td><td>${pct(x.ppv)}</td><td>${pct(x.rate)}</td></tr>`).join('')}</table></div>`;};
   el.innerHTML=sec('pre')+sec('post')+rsec('pre')+rsec('post')+`<p class="hint">係數 β 為正，表示該項越高，評分越可能較高。相對權重只比較 C、M、N 三項的係數大小，可和規則的 35% / 40% / 25% 對照，看貴院資料中哪個面向影響最大。模型 P(評分 ≤ k) = σ(θ<sub>k</sub> − β·x)，以期望評分（Σ k·P(k)）四捨五入為預測值；係數有 ridge 正則化（λ = 0.5）以避免資料少時過度擬合。</p>`;
-  $('#calbase').value=calPref.base;$('#calforce').checked=!!calPref.force;
+  $('#calbase').value=calPref.base;$('#calforce').checked=!!calPref.force;$('#calext').checked=calPref.ext!==false;
 }
 function evaluate(which){
   const idx=getIdx();
@@ -1216,17 +1258,23 @@ function evaluate(which){
   if(qs.length>mq){const step=qs.length/mq;qs=Array.from({length:mq},(_,i)=>qs[Math.floor(i*step)]);}
   const P={rule:[],db:[],comb:[],cal:[],combCal:[]};
   // 院內校正模型：5 折交叉驗證（每筆的預測都來自沒看過它的模型）
-  let cvPred=null;
-  const rows=calData(which),el=calEligible(rows);
-  if(rows.length>=20&&(el.prelim||calPref.force)){
-    cvPred=new Map();const F=5;
+  let cvPred=null,variant='basic',cvK={};
+  const rows=CAL_ROWS[which]||calData(which),el=calEligible(rows);
+  const cv=key=>{const m=new Map(),F=5;
     for(let f=0;f<F;f++){
       const tr=rows.filter((_,i)=>i%F!==f),te=rows.filter((_,i)=>i%F===f);
       if(!tr.length||!te.length)continue;
-      const M=ordFit(tr.map(q=>q.x),tr.map(q=>q.y));
-      te.forEach(q=>{const og=ordGrade(M,q.x);cvPred.set(q.o.x.ts,{grade:og.grade,p2:og.prob[0]+og.prob[1]});});
-    }
+      const M=ordFit(tr.map(q=>q[key]),tr.map(q=>q.y));
+      te.forEach(q=>{const og=ordGrade(M,q[key]);m.set(q.o.x.ts,{grade:og.grade,p2:og.prob[0]+og.prob[1],y:q.y});});
+    }return m;};
+  const kOf=m=>metrics([...m.values()].map(v=>[v.y,v.grade]));
+  if(rows.length>=20&&(el.prelim||calPref.force)){
+    cvPred=cv('x');cvK.basic=kOf(cvPred).kappa;
+    // 擴充模型：資料足夠時才試；交叉驗證加權 Kappa 須比基本模型高 0.01 以上才採用（偏好較簡單的模型）
+    if(el.extOk&&calPref.ext!==false){const ce=cv('xe');cvK.ext=kOf(ce).kappa;
+      if(cvK.ext!=null&&cvK.basic!=null&&cvK.ext>cvK.basic+0.01){cvPred=ce;variant='ext';}}
   }
+  if(CAL[which]&&CAL[which].models){CAL[which].variant=variant;CAL[which].model=CAL[which].models[variant]||CAL[which].models.basic;}
   for(const o of qs){
     const v=which==='pre'?preView(o.x):o.x;
     const r=which==='pre'?predict(v):o.r,f=which==='pre'?feat(v,r):o.f;
@@ -1237,7 +1285,7 @@ function evaluate(which){
     if(cvPred&&cvPred.has(o.x.ts)){const cv=cvPred.get(o.x.ts),cg=cv.grade;P.cal.push([a,cg]);P.combCal.push([a,k.n?combine(cg,k).grade:cg]);}
   }
   return {which,total,sampled:qs.length<total?qs.length:0,rule:metrics(P.rule),db:metrics(P.db),comb:metrics(P.comb),
-    cal:cvPred?metrics(P.cal):null,combCal:cvPred?metrics(P.combCal):null,calN:el.n,calPoor:el.poor,
+    cal:cvPred?metrics(P.cal):null,combCal:cvPred?metrics(P.combCal):null,calN:el.n,calPoor:el.poor,variant,cvK,
     risk:cvPred?riskEval((()=>{const ym=new Map(rows.map(q=>[q.o.x.ts,q.y]));return [...cvPred.entries()].map(([ts,v])=>[ym.get(ts)<=2,v.p2]);})()):null};
 }
 const pct=v=>v==null?'–':Math.round(v*100)+'%';
@@ -1256,23 +1304,37 @@ function perfNote(E){
   if(E.comb.pos<5)t+=' <span class="warn">評分 ≤2 的案例太少，敏感度不可靠。</span>';
   return `<p class="hint">${t}</p>`;
 }
-function runPerf(){
+// 只有「有評分的資料」或設定變動時才需要重算；補登未評分的欄位、匯入未評分的資料都不必重算
+let perfSig=null;
+function perfKey(){return cyrb53(JSON.stringify([calPref,kvRule,getIdx().map(o=>o.x)]));}
+function runPerf(force){
+  const key=perfKey();
+  if(!force&&key===perfSig&&PERF.n!=null){renderPerf();renderCal();renderHistory();renderIRR();return;}
+  perfSig=key;
   const n=getIdx().length;
   if(!n){PERF={};CAL={};}
   else{
-    CAL={};
+    CAL={};CAL_ROWS={};
     for(const w of ['pre','post']){
-      const rows=calData(w),el=calEligible(rows);
-      CAL[w]={...el,model:(rows.length>=20&&(el.prelim||calPref.force))?ordFit(rows.map(q=>q.x),rows.map(q=>q.y)):null};
+      const rows=calData(w),el=calEligible(rows);CAL_ROWS[w]=rows;
+      const fit=rows.length>=20&&(el.prelim||calPref.force);
+      const models=fit?{basic:ordFit(rows.map(q=>q.x),rows.map(q=>q.y))}:null;
+      if(fit&&el.extOk&&calPref.ext!==false)models.ext=ordFit(rows.map(q=>q.xe),rows.map(q=>q.y));
+      CAL[w]={...el,models,model:models?models.basic:null,variant:'basic'};
     }
-    PERF={pre:evaluate('pre'),post:evaluate('post'),n,at:new Date()};
+    PERF={pre:evaluate('pre'),post:evaluate('post'),n,at:new Date()};CAL_ROWS={};
   }
-  snapHistory();renderPerf();renderCal();renderHistory();render();
+  snapHistory();renderPerf();renderCal();renderHistory();renderIRR();render();
 }
 function schedulePerf(){
   clearTimeout(perfTimer);
   ['#perf1','#perf2'].forEach(s=>{const el=$(s);if(el)el.style.opacity=.55;});
-  perfTimer=setTimeout(()=>{runPerf();['#perf1','#perf2'].forEach(s=>$(s).style.opacity=1);},350);
+  // 正在批次補登表格裡輸入時先不重算（資料多時重算約需 1 秒，會讓輸入卡住）；離開表格或停手 4 秒後再算
+  const busy=()=>{const a=document.activeElement;return a&&a.closest&&a.closest('#pending')&&(a.tagName==='INPUT'||a.tagName==='SELECT');};
+  let waited=0;
+  const go=()=>{if(busy()&&waited<4000){waited+=500;perfTimer=setTimeout(go,500);return;}
+    runPerf();['#perf1','#perf2'].forEach(s=>$(s).style.opacity=1);};
+  perfTimer=setTimeout(go,350);
 }
 function renderPerf(){
   const empty='<p class="sub">資料庫中尚無有實際評分的紀錄。匯入含 actual_grade 的資料，或在「掃描後」模式填入實際評分後，這裡會即時顯示預測準確度。</p>';
@@ -1357,23 +1419,141 @@ $('#rmdemo').onclick=()=>{const n=mem.length;mem=mem.filter(x=>!/^DEMO-/.test(x.
 const BK_KEY='ccta_iq_backup',HIST_KEY='ccta_iq_hist';
 let bk={at:null,n:0};try{bk=Object.assign(bk,JSON.parse(localStorage.getItem(BK_KEY)||'{}'));}catch(e){}
 let hist=[];try{hist=JSON.parse(localStorage.getItem(HIST_KEY)||'[]');}catch(e){}
+const day=d=>String(d.date||d.ts||'').slice(0,10);
+const isPending=x=>!x.actual||!ready(x);
+let pendShown=50,pendKeep=new Set();   // pendKeep：本次已補完但仍留在表格上的列（避免填完一列就跳走）
+function pendMiss(d){
+  const m=ready(d)?[]:missingOf(d).filter(x=>x!=='HU 或 injection rate');
+  if(!(d.ao>0&&d.lm>0))m.push('HU');if(d.noise==null)m.push('SD');if(!d.actual)m.push('評分');
+  if(!ready(d)&&!(d.ao>0&&d.lm>0)&&!(d.rate>0))m.push('（或 injection rate）');
+  return m;
+}
+function pendStatus(d){
+  const m=pendMiss(d),ok=d.actual&&ready(d);
+  return ok?`<span style="color:var(--g4)">✓ 可用於校正${m.length?`（未填 ${m.join('、')}）`:''}</span>`:`<span class="warn">缺 ${m.join('、')}</span>`;
+}
+function renderReaders(){
+  const set=new Set();mem.forEach(x=>{if(x.reader)set.add(x.reader);if(x.reader2)set.add(x.reader2);});
+  $('#readerlist').innerHTML=[...set].sort().map(v=>`<option value="${esc(v)}">`).join('');
+}
 function renderPending(){
-  const day=d=>String(d.date||d.ts||'').slice(0,10);
-  const all=mem.filter(x=>!x.actual||!ready(x)).sort((a,b)=>day(b).localeCompare(day(a)));
-  $('#pendcnt').textContent=all.length?`（${all.length} 筆）`:'';
+  renderReaders();
+  const all=mem.filter(x=>isPending(x)||pendKeep.has(x.ts)).sort((a,b)=>day(b).localeCompare(day(a)));
+  const nP=mem.filter(isPending).length;
+  $('#pendcnt').textContent=nP?`（${nP} 筆）`:'';
   if(!all.length){$('#pending').innerHTML='<p class="sub">沒有待補登的受檢者。</p>';return;}
   const qv=(($('#pendq')||{}).value||'').trim().toLowerCase();
   const P=qv?all.filter(d=>[d.id,d.req,day(d)].some(v=>String(v||'').toLowerCase().includes(qv))):all;
   if(!P.length){$('#pending').innerHTML='<p class="sub">找不到符合的受檢者。</p>';return;}
-  $('#pending').innerHTML=`<div class="tw"><table><tr><th></th><th>ID</th><th>日期</th><th>Req</th><th>缺</th><th>掃描前預測</th></tr>
-   ${P.slice(0,50).map(d=>{const r=ready(d)?predict(d):null;const miss=(ready(d)?[!(d.ao>0&&d.lm>0)?'HU':'',d.noise==null?'SD':'',d.actual?'':'評分']:missingOf(d).concat(d.actual?[]:['評分'])).filter(Boolean).join('、');
-     return `<tr><td><button class="btn" style="padding:3px 10px;font-size:13px" data-fill="${esc(d.ts)}">補登</button></td>
-     <td><b>${esc(d.id||'–')}</b></td><td>${day(d)}</td><td>${esc(d.req||'–')}</td><td>${miss}</td>
-     <td>${r?`<span class="pill" style="background:${GRADE[r.grade].c}">${r.grade}</span>`:'–'}</td></tr>`;}).join('')}
-   </table></div>${P.length>50?`<p class="hint">${qv?'符合':'共'} ${P.length} 筆，列出最近 50 筆；可用上方搜尋找特定受檢者。</p>`:''}`;
+  const two=$('#pend2').checked,gsel=(k,v)=>`<select data-k="${k}"><option value=""></option>${[4,3,2,1].map(g=>`<option${v===g?' selected':''}>${g}</option>`).join('')}</select>`;
+  const inp=(k,v,w,step)=>`<input data-k="${k}" type="${k.startsWith('reader')?'text':'number'}"${step?` step="${step}"`:''} value="${v==null?'':esc(v)}" style="width:${w}px"${k.startsWith('reader')?' list="readerlist"':' inputmode="decimal"'}>`;
+  $('#pending').innerHTML=`<div class="tw"><table class="bulk"><tr><th></th><th>ID</th><th>日期</th><th>Req</th><th>掃描前預測</th><th>Ao HU</th><th>LM HU</th><th>SD</th><th>評分</th><th>判讀者</th>${two?'<th>第二評分</th><th>第二判讀者</th>':''}<th>狀態</th></tr>
+   ${P.slice(0,pendShown).map(d=>{const r=ready(d)?predict(preView(d)):null;
+     return `<tr data-ts="${esc(d.ts)}"><td><button class="btn ghost" style="padding:3px 8px;font-size:12px" data-fill="${esc(d.ts)}">表單</button></td>
+     <td><b>${esc(d.id||'–')}</b></td><td>${day(d)}</td><td>${esc(d.req||'–')}</td>
+     <td>${r?`<span class="pill" style="background:${GRADE[r.grade].c}">${r.grade}</span>`:'–'}</td>
+     <td>${inp('ao',d.ao,70)}</td><td>${inp('lm',d.lm,70)}</td><td>${inp('noise',d.noise,58,'0.1')}</td><td>${gsel('actual',d.actual)}</td><td>${inp('reader',d.reader,80)}</td>
+     ${two?`<td>${gsel('actual2',d.actual2)}</td><td>${inp('reader2',d.reader2,80)}</td>`:''}
+     <td class="st">${pendStatus(d)}</td></tr>`;}).join('')}
+   </table></div>
+   <p class="hint">${qv?'符合':'共'} ${P.length} 筆，顯示 ${Math.min(P.length,pendShown)} 筆${P.length>pendShown?` <button class="btn ghost" id="pendmore" style="padding:3px 10px;font-size:13px">再顯示 50 筆</button>`:''}${pendKeep.size?` <button class="btn ghost" id="pendclean" style="padding:3px 10px;font-size:13px">移除已補完的列</button>`:''}</p>`;
+  const more=$('#pendmore');if(more)more.onclick=()=>{pendShown+=50;renderPending();};
+  const cl=$('#pendclean');if(cl)cl.onclick=()=>{pendKeep.clear();renderPending();};
   document.querySelectorAll('#pending [data-fill]').forEach(b=>b.onclick=()=>{
     document.querySelector('nav button[data-v="pred"]').click();loadRecord(b.dataset.fill);setMode('post');render();
     $('#msg1').textContent='補登模式：填入 Aortic root / LM HU、SD 與實際評分後，按「更新此筆紀錄」。';});
+}
+// 批次補登：離開格子（change）就存檔，只更新該列狀態，不重畫表格（避免游標跳走）
+const BULK_RANGE={ao:[1,2000],lm:[1,2000],noise:[0,300]};
+let bulkTimer=null,bulkEdits=0;
+$('#pending').addEventListener('change',e=>{
+  const el=e.target,k=el.dataset.k,tr=el.closest('tr[data-ts]');if(!k||!tr)return;
+  const d=mem.find(x=>x.ts===tr.dataset.ts);if(!d)return;
+  let v=el.value.trim();
+  if(k==='reader'||k==='reader2')v=v||null;
+  else if(k==='actual'||k==='actual2')v=v?+v:null;
+  else{v=num(v);const R=BULK_RANGE[k];if(v!=null&&(v<R[0]||v>R[1])){el.classList.add('bad');el.title=`請填 ${R[0]}–${R[1]}`;return;}}
+  el.classList.remove('bad');el.title='';
+  d[k]=v;
+  if(k==='actual'&&v&&!d.reader&&$('#pendreader').value.trim()){d.reader=$('#pendreader').value.trim();const ri=tr.querySelector('[data-k="reader"]');if(ri)ri.value=d.reader;}
+  if((k==='ao'||k==='lm'||k==='noise')&&v!=null)d.hrType=d.hrType||'scan';
+  pendKeep.add(d.ts);bulkEdits++;
+  tr.querySelector('.st').innerHTML=pendStatus(d);
+  clearTimeout(bulkTimer);bulkTimer=setTimeout(()=>{store(bulkEdits);bulkEdits=0;renderProgress();renderBackupNote();renderStats();renderIRR();renderReaders();
+    const nP=mem.filter(isPending).length;$('#pendcnt').textContent=nP?`（${nP} 筆）`:'';},400);
+});
+// Enter：移到下一列同一欄
+$('#pending').addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||!e.target.dataset.k)return;e.preventDefault();
+  const tr=e.target.closest('tr'),k=e.target.dataset.k;
+  let n=tr.nextElementSibling;
+  e.target.dispatchEvent(new Event('change',{bubbles:true}));
+  if(n){const t=n.querySelector(`[data-k="${k}"]`);if(t){t.focus();if(t.select)t.select();}}
+});
+$('#pend2').onchange=()=>renderPending();
+// ===================== 判讀一致性 =====================
+function kappaLabel(k){return k==null?'':k<.2?'很差':k<.4?'尚可':k<.6?'中等':k<.8?'良好':'極佳';}   // Landis & Koch 1977
+function renderIRR(){
+  const el=$('#irr');if(!el)return;
+  const P=mem.filter(x=>x.actual&&x.actual2);
+  if(!P.length){el.innerHTML='<p class="sub">尚無雙人判讀的案例。在掃描後表單或待補登表格（勾「顯示第二判讀欄」）填入第二判讀者評分即可開始計算。建議至少 50 例，並涵蓋各種品質。</p>';return;}
+  const m=metrics(P.map(x=>[x.actual,x.actual2]));
+  const E=PERF.post,mk=E&&(baseOf('post')==='calib'&&E.combCal?E.combCal:E.comb);
+  let h=`<div class="kpis"><div><b>${P.length}</b><span>雙人判讀案例</span></div><div><b>${pct(m.acc)}</b><span>完全一致<br>${pct(m.lo)}–${pct(m.hi)}</span></div><div><b>${pct(m.w1)}</b><span>±1 分內</span></div><div><b>${m.kappa==null?'–':m.kappa.toFixed(2)}</b><span>加權 Kappa${m.kappa==null?'':'（'+kappaLabel(m.kappa)+'）'}</span></div></div>`;
+  // 「不佳」（≤2）判定是否一致
+  const pd=P.filter(x=>(x.actual<=2)!==(x.actual2<=2)).length;
+  h+=`<p class="sub">「評分 ≤2（不佳）」判定不一致 <b>${pd}</b> 例（${pct(pd/P.length)}）。`;
+  if(mk&&mk.kappa!=null&&m.kappa!=null)h+=` 對照：模型（掃描後）交叉驗證加權 Kappa <b>${mk.kappa.toFixed(2)}</b>${mk.kappa>=m.kappa-0.02?'，已接近判讀者之間的一致性，再改公式的空間有限，應優先統一判讀標準':''}。`;
+  h+='</p>';
+  if(P.length<50)h+='<p class="hint warn">少於 50 例，Kappa 的信賴區間很寬，僅供參考。</p>';
+  if(m.kappa!=null&&m.kappa<.6)h+='<p class="hint warn">一致性低於「良好」（0.6）。建議判讀者一起看幾個分歧案例，寫下各分數的具體標準（例如「哪一段血管有多少 artifact 算 2 分」），再重新判讀一批。</p>';
+  // 各判讀者的評分分布：看是否有人系統性偏嚴或偏鬆
+  const by={};mem.filter(x=>x.actual).forEach(x=>{const k=x.reader||'（未填）';(by[k]=by[k]||[]).push(x.actual);});
+  const names=Object.keys(by).sort((a,b)=>by[b].length-by[a].length);
+  if(names.length>1||names[0]!=='（未填）'){
+    h+=`<div class="sec">各判讀者的評分分布（第一判讀）</div><div class="tw"><table><tr><th>判讀者</th><th>案例</th><th>平均評分</th><th>評分 ≤2</th><th>4 / 3 / 2 / 1 分</th></tr>
+    ${names.slice(0,20).map(n=>{const a=by[n],c=[4,3,2,1].map(g=>a.filter(v=>v===g).length);
+      return `<tr><td>${esc(n)}</td><td>${a.length}</td><td>${(a.reduce((s,v)=>s+v,0)/a.length).toFixed(2)}</td><td>${pct(a.filter(v=>v<=2).length/a.length)}</td><td>${c.join(' / ')}</td></tr>`;}).join('')}</table></div>
+    <p class="hint">判讀的病人群不同時，平均評分本來就會不同；但若某人的「≤2 比例」明顯偏高或偏低，值得一起檢視判讀標準。</p>`;
+  }
+  // 兩人交叉表
+  const O=[1,2,3,4].map(a=>[1,2,3,4].map(b=>P.filter(x=>x.actual===a&&x.actual2===b).length));
+  h+=`<div class="sec">交叉表（列＝第一判讀，欄＝第二判讀）</div><div class="tw"><table style="width:auto"><tr><th></th>${[4,3,2,1].map(g=>`<th>${g}</th>`).join('')}</tr>
+    ${[4,3,2,1].map(a=>`<tr><th>${a}</th>${[4,3,2,1].map(b=>`<td${a===b?' style="font-weight:700"':''}>${O[a-1][b-1]||''}</td>`).join('')}</tr>`).join('')}</table></div>`;
+  el.innerHTML=h;
+}
+// ===================== 院內統計 =====================
+function quant(a,q){if(!a.length)return null;const s=a.slice().sort((x,y)=>x-y),i=(s.length-1)*q,lo=Math.floor(i);return s[lo]+(s[Math.min(lo+1,s.length-1)]-s[lo])*(i-lo);}
+const f0=v=>v==null?'–':Math.round(v);
+function renderStats(){
+  const el=$('#stats');if(!el)return;let h='';
+  const avgG=a=>{const g=a.filter(x=>x.actual);return g.length?(g.reduce((s,x)=>s+x.actual,0)/g.length).toFixed(2)+`（${g.length}）`:'–';};
+  // 1. 最佳相位 × 心率
+  const ph=mem.map(d=>({d,P:phaseInfo(d)})).filter(o=>o.P&&o.P.pct!=null&&o.d.hr>0);
+  const bands=[['<60',0,60],['60–69',60,70],['70–79',70,80],['≥80',80,999]];
+  if(ph.length){
+    h+=`<div class="sec">最佳相位 × 心率（${ph.length} 筆）</div><div class="tw"><table><tr><th>心率 (bpm)</th><th>筆數</th><th>主要相位 %RR 中位數（IQR）</th><th>收縮期比例</th><th>多相位重建</th><th>平均實際評分（筆）</th></tr>
+    ${bands.map(([n,lo,hi])=>{const a=ph.filter(o=>o.d.hr>=lo&&o.d.hr<hi);if(!a.length)return `<tr><td>${n}</td><td>0</td><td colspan="4">–</td></tr>`;const v=a.map(o=>o.P.pct);
+      return `<tr><td>${n}</td><td>${a.length}</td><td>${f0(quant(v,.5))}%（${f0(quant(v,.25))}–${f0(quant(v,.75))}）</td><td>${pct(a.filter(o=>o.P.pct<50).length/a.length)}</td><td>${pct(a.filter(o=>isMulti(o.d)).length/a.length)}</td><td>${avgG(a.map(o=>o.d))}</td></tr>`;}).join('')}</table></div>
+    <p class="hint">心率越快，最佳相位通常越往收縮期移；可用來檢查院內的預設重建相位是否合適。只填 ms 的紀錄依心率換算成 %RR。</p>`;
+  }else h+='<p class="sub">尚無最佳相位紀錄。</p>';
+  // 2. DLP × protocol
+  const dl=mem.filter(d=>d.dlp>0);
+  if(dl.length){
+    const groups=Object.keys(PROTO).map(k=>[PROTO[k].name,dl.filter(d=>d.protocol===k)]).concat([['未填／自動',dl.filter(d=>!PROTO[d.protocol])]]).filter(g=>g[1].length);
+    h+=`<div class="sec">DLP × 掃描模式（${dl.length} 筆，mGy·cm）</div><div class="tw"><table><tr><th>掃描模式</th><th>筆數</th><th>中位數</th><th>IQR</th><th>第 75 百分位</th><th>有效劑量中位數</th></tr>
+    ${groups.map(([n,a])=>{const v=a.map(d=>d.dlp),md=quant(v,.5);return `<tr><td>${n}</td><td>${a.length}</td><td><b>${f0(md)}</b></td><td>${f0(quant(v,.25))}–${f0(quant(v,.75))}</td><td>${f0(quant(v,.75))}</td><td>${(md*DLP_K).toFixed(1)} mSv</td></tr>`;}).join('')}</table></div>
+    <p class="hint">中位數可當作院內的「典型值」（ICRP 135 建議各院以中位數和國家診斷參考水平 DRL 比較）。有效劑量 = DLP × 0.014，僅供參考。${dl.length<20?' <span class="warn">筆數少於 20，中位數不穩定。</span>':''}</p>`;
+  }else h+='<p class="sub">尚無 DLP 紀錄。</p>';
+  // 3. 鈣化分數分布
+  const cc=mem.filter(d=>d.cac!=null&&d.cac>=0);
+  if(cc.length){
+    const cats=[['0',v=>v===0],['1–10',v=>v>0&&v<=10],['11–100',v=>v>10&&v<=100],['101–400',v=>v>100&&v<=400],['>400',v=>v>400]];
+    h+=`<div class="sec">鈣化分數分布（${cc.length} 筆）</div><div class="tw"><table><tr><th>Agatston</th><th>筆數</th><th>比例</th><th>平均實際評分（筆）</th><th>評分 ≤2</th></tr>
+    ${cats.map(([n,f])=>{const a=cc.filter(d=>f(d.cac)),g=a.filter(d=>d.actual);return `<tr><td>${n}</td><td>${a.length}</td><td>${pct(a.length/cc.length)}</td><td>${avgG(a)}</td><td>${g.length?pct(g.filter(d=>d.actual<=2).length/g.length):'–'}</td></tr>`;}).join('')}</table></div>
+    <p class="hint">可看出鈣化多寡和實際評分的關係，作為「鈣化分數過多」門檻（目前 &gt;400）是否合適的參考。</p>`;
+  }else h+='<p class="sub">尚無鈣化分數紀錄。</p>';
+  el.innerHTML=h;
 }
 function pbar(label,v,marks,col){
   const max=marks[marks.length-1].v,w=Math.min(100,v/max*100);
@@ -1414,18 +1594,64 @@ function renderHistory(){
    <p class="hint">掃描後模式。規則權重固定為 35 / 40 / 25%，可對照校正權重如何隨資料變化。</p>`;
 }
 function renderBackupNote(){
-  const since=mem.length-(bk.n||0),days=bk.at?Math.floor((Date.now()-new Date(bk.at))/864e5):null;
-  const need=mem.length&&(since>=10||(days!=null&&days>=7&&since>0)||(!bk.at&&mem.length>=5));
-  const html=need?`<div class="note warn">⚠ ${bk.at?`上次下載 CSV 是 ${days} 天前，之後新增了 ${Math.max(0,since)} 筆`:`尚未下載過 CSV 備份（目前 ${mem.length} 筆）`}。資料只存在這個瀏覽器，建議現在備份。<button class="btn" data-dlnow>下載 CSV</button></div>`:'';
-  $('#bkwarn').innerHTML=html;
-  const P=mem.filter(x=>!x.actual||!ready(x)).length;
-  $('#topnote').innerHTML=html+(P?`<div class="note">有 <b>${P}</b> 筆受檢者待補登掃描後資料。<button class="btn ghost" data-gopend>前往補登</button></div>`:'');
+  if(bk.chg==null)bk.chg=bk.at?chg-Math.max(0,mem.length-(bk.n||0)):0;   // 舊版備份紀錄只有筆數
+  const since=Math.max(0,chg-bk.chg),days=bk.at?Math.floor((Date.now()-new Date(bk.at))/864e5):null;
+  const need=mem.length&&(since>=BK_EVERY||(days!=null&&days>=7&&since>0)||(!bk.at&&mem.length>=5));
+  const html=need?`<div class="note warn">⚠ ${bk.at?`上次備份是 ${days===0?'今天':days+' 天前'}，之後有 <b>${since}</b> 筆新增或修改`:`尚未備份過（目前 ${mem.length} 筆）`}。資料只存在這個瀏覽器，建議現在備份。<button class="btn" data-dlnow>下載 CSV</button>${FS.ok&&!FS.h?' <button class="btn ghost" data-fslink>改成自動備份到本機檔案</button>':''}</div>`:'';
+  $('#bkwarn').innerHTML=html+(FS.need?`<div class="note">自動備份已暫停：瀏覽器需要你再次允許寫入「${esc(FS.name)}」。<button class="btn" data-fsresume>恢復自動備份</button></div>`:'')+(QUOTA?'<div class="note warn">⚠ 瀏覽器儲存空間已滿，最新的變動<b>沒有存進資料庫</b>。請立刻下載 CSV 備份，並刪除示範資料或不需要的紀錄。</div>':'');
+  const P=mem.filter(isPending).length;
+  $('#topnote').innerHTML=$('#bkwarn').innerHTML+(P?`<div class="note">有 <b>${P}</b> 筆受檢者待補登掃描後資料。<button class="btn ghost" data-gopend>前往補登</button></div>`:'');
   document.querySelectorAll('[data-dlnow]').forEach(b=>b.onclick=()=>$('#dl').click());
+  document.querySelectorAll('[data-fslink]').forEach(b=>b.onclick=()=>fsLink());
+  document.querySelectorAll('[data-fsresume]').forEach(b=>b.onclick=()=>fsResume());
   document.querySelectorAll('[data-gopend]').forEach(b=>b.onclick=()=>{document.querySelector('nav button[data-v="list"]').click();$('#pending').scrollIntoView({behavior:'smooth'});});
+  renderFS();
 }
+function markBackup(){bk={at:new Date().toISOString(),n:mem.length,chg};try{localStorage.setItem(BK_KEY,JSON.stringify(bk));}catch(e){}}
+// ===================== 自動備份到本機檔案（File System Access API；Chrome／Edge 桌機版） =====================
+// 檔案控制代碼存在 IndexedDB；每次資料變動後 2 秒寫入整份 CSV。瀏覽器重開後可能需要按一次「恢復自動備份」重新授權。
+const BK_EVERY=10;let QUOTA=false;
+const FS={ok:typeof window.showSaveFilePicker==='function',h:null,name:'',need:false,at:null,err:'',timer:null};
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('ccta_iq_fs',1);r.onupgradeneeded=()=>r.result.createObjectStore('h');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+async function idbSet(v){const db=await idb();return new Promise(res=>{const t=db.transaction('h','readwrite');v==null?t.objectStore('h').delete('bk'):t.objectStore('h').put(v,'bk');t.oncomplete=()=>res();t.onerror=()=>res();});}
+async function idbGet(){const db=await idb();return new Promise(res=>{const r=db.transaction('h').objectStore('h').get('bk');r.onsuccess=()=>res(r.result||null);r.onerror=()=>res(null);});}
+function csvBlob(deid){return new Blob(['﻿'+buildCSV(deid)],{type:'text/csv;charset=utf-8'});}
+async function fsWrite(granted){
+  if(!FS.h)return;
+  try{
+    if(!granted&&FS.h.queryPermission&&await FS.h.queryPermission({mode:'readwrite'})!=='granted'){FS.need=true;renderBackupNote();return;}
+    const w=await FS.h.createWritable();await w.write(csvBlob(false));await w.close();
+    FS.at=new Date();FS.err='';FS.need=false;markBackup();renderBackupNote();
+  }catch(e){FS.err=e&&e.message?e.message:'寫入失敗';renderFS();}
+}
+window.__autoSave=()=>{if(!FS.h||FS.need)return;clearTimeout(FS.timer);FS.timer=setTimeout(fsWrite,2000);};
+async function fsLink(){
+  try{
+    const d=new Date(),p=n=>String(n).padStart(2,'0');
+    const h=await window.showSaveFilePicker({suggestedName:'ccta_iq_自動備份.csv',types:[{description:'CSV',accept:{'text/csv':['.csv']}}]});
+    FS.h=h;FS.name=h.name;FS.need=false;await fsWrite();
+    try{await idbSet(h);}catch(e){}   // 記住檔案位置，下次開網頁沿用$('#msg2').textContent=`已設定自動備份到「${h.name}」，之後每次資料變動都會自動寫入。`;
+  }catch(e){if(e&&e.name!=='AbortError')$('#msg2').textContent='無法設定自動備份：'+(e.message||e);}
+}
+async function fsResume(){
+  if(!FS.h)return;
+  try{if(await FS.h.requestPermission({mode:'readwrite'})==='granted'){FS.need=false;await fsWrite(true);}}catch(e){FS.err=e.message||'無法取得權限';renderFS();}
+}
+async function fsUnlink(){FS.h=null;FS.name='';FS.need=false;FS.at=null;await idbSet(null);renderBackupNote();$('#msg2').textContent='已停止自動備份（檔案本身仍保留在原處）。';}
+function renderFS(){
+  const el=$('#fsstat');if(!el)return;
+  if(!FS.ok){el.innerHTML='<p class="hint">自動備份到本機檔案需要 Chrome 或 Edge 桌機版；這個瀏覽器請用「下載 CSV」手動備份。</p>';return;}
+  if(!FS.h){el.innerHTML='<p class="sub">自動備份：<b>未設定</b>。<button class="btn ghost" id="fslink" style="padding:3px 10px;font-size:13px">選擇備份檔位置</button><br><span class="hint">選一個位置存 CSV 檔（建議放在會定期備份的資料夾，避免放在公用雲端或共用電腦）；之後每次新增、修改或補登，都會自動覆寫這個檔案。重新開啟網頁時，可能需要按一次「恢復自動備份」。</span></p>';
+    $('#fslink').onclick=fsLink;return;}
+  el.innerHTML=`<p class="sub">自動備份：<b>${esc(FS.name)}</b>　${FS.need?'<span class="warn">暫停，需重新允許</span> <button class="btn" id="fsres" style="padding:3px 10px;font-size:13px">恢復自動備份</button>':FS.at?`最後寫入 ${FS.at.toLocaleTimeString()}`:'等待資料變動'}${FS.err?` <span class="warn">（${esc(FS.err)}）</span>`:''}　<a href="#" id="fsun">停止自動備份</a></p>`;
+  const r=$('#fsres');if(r)r.onclick=fsResume;$('#fsun').onclick=e=>{e.preventDefault();fsUnlink();};
+}
+(async()=>{if(!FS.ok)return;try{const h=await idbGet();if(h){FS.h=h;FS.name=h.name;
+  const st=h.queryPermission?await h.queryPermission({mode:'readwrite'}):'granted';FS.need=st!=='granted';renderBackupNote();}}catch(e){}})();
+window.__quota=f=>{if(QUOTA!==f){QUOTA=f;renderBackupNote();}};
 $('#pendq').addEventListener('input',()=>renderPending());
 function renderList(){
-  renderPending();renderProgress();renderBackupNote();
+  renderPending();renderProgress();renderBackupNote();renderIRR();renderStats();
   if(!mem.length){$('#tbl').innerHTML='<tr><td class="empty">尚無紀錄</td></tr>';$('#agree').textContent='';return;}
   let n=0,exact=0,within1=0,mae=0;
   const rows=mem.map((d,i)=>{
@@ -1449,27 +1675,41 @@ $('#delall').onclick=()=>{
 };
 
 // ------------- CSV
-const COLS=['id','req','height','weight','age','sex','hr','hr_type','hrv','arrhythmia','calcium_heavy','stent','calc_stent','protocol','kvp','conc','volume','rate','ao_hu','lm_hu','noise','actual_grade','best_phase_pct','best_phase_ms','best_phase2_pct','best_phase2_ms','phase2_vessel','radiation_dosage_dlp','total_calcium_score','date','pred_score','pred_grade','idr','ts'];
+const COLS=['id','req','height','weight','age','sex','hr','hr_type','hrv','arrhythmia','calcium_heavy','stent','calc_stent','protocol','kvp','conc','volume','rate','ao_hu','lm_hu','noise','actual_grade','best_phase_pct','best_phase_ms','best_phase2_pct','best_phase2_ms','phase2_vessel','radiation_dosage_dlp','total_calcium_score','reader','actual_grade2','reader2','date','pred_score','pred_grade','idr','ts'];
 const q=v=>{v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
-function buildCSV(){
-  return [COLS.join(',')].concat(mem.map(d=>{const r=ready(d)?predict(d):null;
-    return [d.id,d.req,d.height,d.weight,d.age,d.sex||'',d.hr,d.hrType||'',d.hrv,d.arr?1:0,hasCalc(d)?1:0,hasStent(d)?1:0,csOf(d)?1:0,d.protocol,d.kvp,d.conc,d.vol,d.rate,d.ao,d.lm,d.noise,d.actual,d.phasePct,d.phaseMs,d.phase2Pct,d.phase2Ms,(d.phase2Vessel||[]).join(';'),d.dlp,d.cac,d.date||'',
+// 去識別化（假名化）：病歷號 → 「P-」＋雜湊碼。雜湊加上只存在這個瀏覽器的隨機鹽值，
+// 同一病人每次匯出得到同一代碼（可串接追蹤），但拿到檔案的人無法由代碼反推病歷號。
+// 同時移除 Req、檢查日（只留年月）與內部時間戳記；年齡、身高體重等臨床數值保留。
+const SALT_KEY='ccta_iq_salt';
+function salt(){let v=null;try{v=localStorage.getItem(SALT_KEY);}catch(e){}
+  if(!v){const a=new Uint8Array(16);(window.crypto||{}).getRandomValues?crypto.getRandomValues(a):a.forEach((_,i)=>a[i]=Math.random()*256|0);
+    v=[...a].map(x=>x.toString(16).padStart(2,'0')).join('');try{localStorage.setItem(SALT_KEY,v);}catch(e){}}return v;}
+function cyrb53(str,seed=0){let h1=0xdeadbeef^seed,h2=0x41c6ce57^seed;
+  for(let i=0;i<str.length;i++){const ch=str.charCodeAt(i);h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677);}
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return 4294967296*(2097151&h2)+(h1>>>0);}
+function pseud(id){if(!id)return '';const k=salt();return 'P-'+cyrb53(k+'|'+id+'|'+k).toString(36).toUpperCase().padStart(10,'0').slice(-10);}
+function buildCSV(deid){
+  return [COLS.join(',')].concat(mem.map((d,i)=>{const r=ready(d)?predict(d):null;
+    if(deid)d={...d,id:pseud(d.id)||('ROW-'+(i+1)),req:'',date:d.date?String(d.date).slice(0,7):'',ts:''};
+    return [d.id,d.req,d.height,d.weight,d.age,d.sex||'',d.hr,d.hrType||'',d.hrv,d.arr?1:0,hasCalc(d)?1:0,hasStent(d)?1:0,csOf(d)?1:0,d.protocol,d.kvp,d.conc,d.vol,d.rate,d.ao,d.lm,d.noise,d.actual,d.phasePct,d.phaseMs,d.phase2Pct,d.phase2Ms,(d.phase2Vessel||[]).join(';'),d.dlp,d.cac,d.reader||'',d.actual2,d.reader2||'',d.date||'',
       r?r.total:'',r?r.grade:'',r&&r.inj?r.inj.idr.toFixed(2):'',d.ts].map(q).join(',');})).join('\n');
 }
+const deidOn=()=>!!($('#deid')&&$('#deid').checked);
 $('#exp').onclick=async()=>{
-  const txt=buildCSV();const ta=$('#csvout');ta.value=txt;ta.classList.remove('hidden');
+  const txt=buildCSV(deidOn());const ta=$('#csvout');ta.value=txt;ta.classList.remove('hidden');
   try{await navigator.clipboard.writeText(txt);$('#msg2').textContent='已複製到剪貼簿，可貼到 Excel。';}
   catch(e){ta.select();$('#msg2').textContent='無法自動複製，請手動複製下方文字。';}
 };
 $('#dl').onclick=()=>{
-  const blob=new Blob(['\ufeff'+buildCSV()],{type:'text/csv;charset=utf-8'});   // BOM 讓 Excel 正確顯示中文
+  const deid=deidOn(),blob=csvBlob(deid);   // BOM 讓 Excel 正確顯示中文
   const d=new Date(),p=n=>String(n).padStart(2,'0');
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=`ccta_iq_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.csv`;
+  a.download=`ccta_iq_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${deid?'_去識別化':''}.csv`;
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+  if(deid){$('#msg2').textContent=`已下載去識別化檔 ${mem.length} 筆。注意：這不是完整備份（沒有病歷號），不能用來還原資料庫。`;return;}
   $('#msg2').textContent=`已下載 ${mem.length} 筆。`;
-  bk={at:new Date().toISOString(),n:mem.length};try{localStorage.setItem(BK_KEY,JSON.stringify(bk));}catch(e){}
-  renderBackupNote();
+  markBackup();renderBackupNote();
 };
 // 自動判斷分隔符號：看第一列（欄位名稱列）中逗號、Tab、分號何者最多
 function detectDelim(t){
@@ -1491,7 +1731,8 @@ function parseCSV(t,delim){
 }
 // 同一受檢者同一次檢查的判斷依據（無 ts 欄的 CSV 也能去重）
 function parseSex(v){v=String(v||'').trim().toUpperCase();if(/^(M|MALE|男|1)$/.test(v))return 'M';if(/^(F|FEMALE|女|2)$/.test(v))return 'F';return null;}
-function recKey(d){return [d.id,d.req,d.height,d.weight,d.age,d.sex,hasCalc(d)?1:0,hasStent(d)?1:0,d.hr,d.vol,d.rate,d.ao,d.lm,d.noise,d.actual,d.phasePct,d.phaseMs,d.phase2Pct,d.phase2Ms,(d.phase2Vessel||[]).join(';'),d.dlp,d.cac].map(v=>v==null?'':String(v).trim()).join('|');}
+function recKey(d){return [d.id,d.req,d.height,d.weight,d.age,d.sex,hasCalc(d)?1:0,hasStent(d)?1:0,d.hr,d.vol,d.rate,d.ao,d.lm,d.noise,d.actual,d.phasePct,d.phaseMs,d.phase2Pct,d.phase2Ms,(d.phase2Vessel||[]).join(';'),d.dlp,d.cac,d.reader,d.actual2,d.reader2].map(v=>v==null?'':String(v).trim()).join('|');}
+const grade4=v=>{const n=num(v);return n>=1&&n<=4&&Math.round(n)===n?n:null;};
 const DELIM_NAME={',':'逗號',"\t":'Tab',';':'分號'};
 // 列出一筆資料缺了哪些預測必要項目
 function missingOf(d){
@@ -1500,7 +1741,7 @@ function missingOf(d){
 }
 // 院內資料表的欄位名稱對應（工具欄位空白或不存在時，依序改讀這些欄）
 const ALIAS={id:['history_number','hisno'],req:['request_number'],age:['年齡'],sex:['gender','性別'],hr:['心搏速度'],
-  protocol:['掃描模式'],kvp:['tube voltage'],radiation_dosage_dlp:['coronary cta'],volume:['注射總量'],rate:['injection_rate'],date:['date']};
+  protocol:['掃描模式'],kvp:['tube voltage'],radiation_dosage_dlp:['coronary cta'],reader:['判讀者'],actual_grade2:['第二判讀評分'],reader2:['第二判讀者'],volume:['注射總量'],rate:['injection_rate'],date:['date']};
 // 掃描模式的值 → protocol
 // DLP 欄可能是文字（如「DLP 250 mGy·cm」）：優先取 DLP 後面的數字，否則取第一個數字
 function firstNum(v){const m=/([0-9]+(?:\.[0-9]+)?)/.exec(String(v||''));return m?parseFloat(m[1]):null;}
@@ -1537,7 +1778,7 @@ function importText(t,quiet){
       calc:STENT_YES.test(raw('calcium_heavy')),
       // 有 STENT：stent 欄為 1、掃描模式含「支架」，或舊版 CSV 的合併欄 calc_stent（無分開欄位時）
       stent:STENT_YES.test(raw('stent'))||/支架/.test(protoRaw)||(ix('calcium_heavy')<0&&ix('stent')<0&&/^(1|y|yes|true|是)$/i.test(raw('calc_stent'))),protocol:pr,kvp:num(g('kvp'))||'auto',conc:num(g('conc'))||370,vol:num(g('volume')),rate:num(g('rate')),ao:num(g('ao_hu')),lm:num(g('lm_hu')),
-      noise:num(g('noise')),actual:num(g('actual_grade')),date:g('date')||null,ts:g('ts')||new Date().toISOString()+'-'+(seq++)};
+      noise:num(g('noise')),actual:grade4(g('actual_grade')),reader:g('reader')||null,actual2:grade4(g('actual_grade2')),reader2:g('reader2')||null,date:g('date')||null,ts:g('ts')||new Date().toISOString()+'-'+(seq++)};
     if(/支架/.test(protoRaw)){used.stent=used.stent||new Set();used.stent.add('掃描模式（含「支架」）');}
     { // best_phase_pct、best_phase_ms 各一欄；也接受單一 best_phase 欄寫成 75%、350ms
       d.phasePct=num(g('best_phase_pct'));d.phaseMs=num(g('best_phase_ms'));
@@ -1700,11 +1941,12 @@ $('#calbase').onchange=e=>{calPref.base=e.target.value;calSave();renderPerf();re
 $('#kvrule').value=kvRule;
 $('#kvrule').onchange=e=>{kvRule=e.target.value;try{localStorage.setItem(KVRULE_KEY,kvRule);}catch(_){}IDX=null;render();renderList();schedulePerf();};
 $('#calforce').onchange=e=>{calPref.force=e.target.checked;calSave();runPerf();};
+$('#calext').onchange=e=>{calPref.ext=e.target.checked;calSave();runPerf();};
 function syncRiskUI(){$('#riskmode').value=calPref.riskMode==='manual'?'manual':'t'+calPref.riskTarget;$('#riskthr').value=Math.round(calPref.riskThr*100);$('#riskthrwrap').style.display=calPref.riskMode==='manual'?'':'none';}
 $('#riskmode').onchange=e=>{const v=e.target.value;if(v==='manual')calPref.riskMode='manual';else{calPref.riskMode='target';calPref.riskTarget=+v.slice(1);}calSave();syncRiskUI();runPerf();};
 $('#riskthr').onchange=e=>{const v=Math.min(99,Math.max(1,+e.target.value||20));calPref.riskThr=v/100;calSave();runPerf();};
 syncRiskUI();
-window.__schedulePerf=schedulePerf;window.__renderPerf=renderPerf;PERF_READY=true;
+window.__schedulePerf=schedulePerf;window.__renderPerf=renderPerf;window.__runPerf=()=>runPerf(true);PERF_READY=true;
 renderList();render();setTimeout(runPerf,50);
 })();
 </script>
